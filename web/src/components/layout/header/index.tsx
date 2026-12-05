@@ -9,6 +9,7 @@ import { useI18n } from "@/i18n/provider";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
 import { api, Product, Article, ProductCategory } from "@/lib/api";
 import { getVal } from "@/lib/i18n-utils";
+import { BRAND_NAME, SettingsRecord, getSettingValue } from "@/lib/brand";
 
 interface DynamicCategoryItem {
   id: number;
@@ -19,7 +20,12 @@ interface DynamicCategoryItem {
   children?: ProductCategory[];
 }
 
-export default function Header() {
+interface HeaderProps {
+  initialSettings?: SettingsRecord;
+  initialCategories?: ProductCategory[];
+}
+
+export default function Header({ initialSettings, initialCategories }: HeaderProps = {}) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -29,8 +35,8 @@ export default function Header() {
   const { locale } = useI18n();
   const t = siteDictionaries[locale];
 
-  const [settings, setSettings] = useState<any>(null);
-  const [rootCategories, setRootCategories] = useState<ProductCategory[]>([]);
+  const [settings, setSettings] = useState<SettingsRecord>(initialSettings ?? null);
+  const [rootCategories, setRootCategories] = useState<ProductCategory[]>(initialCategories ?? []);
 
   // Header nav scroll ngang được, nên panel dropdown phải dùng position: fixed
   // (absolute sẽ bị overflow-x của nav cắt mất).
@@ -170,16 +176,22 @@ export default function Header() {
   }, []);
 
   useEffect(() => {
-    api.getSettings()
-      .then(setSettings)
-      .catch((err) => console.error("Failed to load settings in header:", err));
+    if (initialSettings === undefined) {
+      api.getSettings()
+        .then(setSettings)
+        .catch((err) => console.error("Failed to load settings in header:", err));
+    }
 
-    api.getProductCategories()
-      .then((data) => {
-        setRootCategories(data);
-      })
-      .catch((err) => console.error("Failed to load product categories in header:", err));
-  }, []);
+    if (initialCategories === undefined) {
+      api.getProductCategories()
+        .then((data) => {
+          setRootCategories(data);
+        })
+        .catch((err) => console.error("Failed to load product categories in header:", err));
+    }
+  }, [initialSettings, initialCategories]);
+
+  const siteLogo = getSettingValue(settings, "site_logo");
 
   const foodBasePath = locale === "vi" ? "/nguyen-lieu-thuc-pham" : "/food-ingredients";
   const cosmeticBasePath = locale === "vi" ? "/nguyen-lieu-my-pham" : "/cosmetic-ingredients";
@@ -273,10 +285,10 @@ export default function Header() {
             {/* Logo */}
             <div className="flex-shrink-0">
               <Link href="/" className="hover:opacity-90 transition-opacity flex items-center">
-                {settings?.site_logo ? (
+                {siteLogo ? (
                   <img
-                    src={api.getImageUrl(settings.site_logo)}
-                    alt="Sophchem Logo"
+                    src={api.getImageUrl(siteLogo)}
+                    alt={`${BRAND_NAME} Logo`}
                     className="h-10 w-auto brightness-0 invert"
                   />
                 ) : (

@@ -10,6 +10,14 @@ import type { Metadata } from "next";
 import ShareSocial from "@/components/ShareSocial";
 import ScrollReveal from "@/components/ScrollReveal";
 import TableOfContents from "@/components/TableOfContents";
+import {
+  BRAND_NAME,
+  buildBreadcrumbJsonLd,
+  formatBrandTitle,
+  getSiteUrl,
+  stripHtml,
+  toAbsoluteUrl,
+} from "@/lib/brand";
 
 export async function generateMetadata({
   params,
@@ -24,7 +32,7 @@ export async function generateMetadata({
   const secret = sParams?.secret || "";
   const locale = await getLocaleServer();
   const article = await api.getArticle(id, preview, secret).catch(() => null);
-  
+
   if (!article) return {};
 
   const customTitle = article.seo_title ? getVal(article.seo_title, locale) : "";
@@ -40,14 +48,13 @@ export async function generateMetadata({
     description = cleanSummary ? `${cleanSummary}...` : "";
   }
 
-  const formattedTitle = title.includes("Sophpower") ? title : `${title} - Sophpower Vietnam`;
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-  
+  const formattedTitle = formatBrandTitle(title);
+  const baseUrl = getSiteUrl();
+  const canonicalUrl = `${baseUrl}/news/${article.slug || id}`;
+
   const customOgImage = article.og_image ? api.getImageUrl(article.og_image) : "";
-  let imageUrl = customOgImage || (article.image ? api.getImageUrl(article.image) : `${baseUrl}/images/logo.png`);
-  if (imageUrl.startsWith("/")) {
-    imageUrl = `${baseUrl}${imageUrl}`;
-  }
+  const rawImageUrl = customOgImage || (article.image ? api.getImageUrl(article.image) : "/images/logo.png");
+  const imageUrl = toAbsoluteUrl(rawImageUrl, baseUrl) || `${baseUrl}/images/logo.png`;
   const hasCustomImage = !!customOgImage || !!article.image;
 
   return {
@@ -56,13 +63,14 @@ export async function generateMetadata({
     keywords: customKeywords || undefined,
     robots: robots || undefined,
     alternates: {
-      canonical: article.canonical_url || `${baseUrl}/news/${id}`,
+      canonical: article.canonical_url || canonicalUrl,
     },
     openGraph: {
       type: "article",
-      url: `${baseUrl}/news/${id}`,
+      url: canonicalUrl,
       title: formattedTitle,
       description: description || undefined,
+      siteName: BRAND_NAME,
       images: [{
         url: imageUrl,
         width: hasCustomImage ? 1200 : 800,
@@ -189,37 +197,63 @@ export default async function NewsDetail({
   const { modifiedHtml: articleContent, headings } = extractHeadingsAndInsertIds(articleRawContent);
   const articleSummary = getVal(article.summary, locale) || "";
 
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-  const articleUrl = `${baseUrl}/news/${article.slug || article.id}`;
-  const authorName = article.author || "Sophpower";
-  
+  const baseUrl = getSiteUrl();
+  const articleTitle = getVal(article.title, locale);
+  const articleUrl = `${baseUrl}/news/${article.slug || id}`;
+  const rawAuthor = article.author?.trim() || "";
+  const isOrgAuthor =
+    !rawAuthor ||
+    /sophchem|sophpower|admin|team|editorial|ban biên tập|công ty/i.test(rawAuthor);
+  const authorName =
+    !rawAuthor || /^sophpower(\s+viet\s*nam)?$/i.test(rawAuthor)
+      ? BRAND_NAME
+      : rawAuthor;
+  const articleImageUrl =
+    toAbsoluteUrl(article.image ? api.getImageUrl(article.image) : "/images/logo.png", baseUrl) ||
+    `${baseUrl}/images/logo.png`;
+  const publisherLogoUrl = toAbsoluteUrl("/images/logo.png", baseUrl) || `${baseUrl}/images/logo.png`;
+
   const newsSchema = {
     "@context": "https://schema.org",
     "@type": "NewsArticle",
-    "headline": getVal(article.title, locale),
-    "image": article.image ? [api.getImageUrl(article.image)] : [`${baseUrl}/images/logo.png`],
-    "datePublished": article.date ? new Date(article.date).toISOString() : article.created_at || new Date().toISOString(),
-    "dateModified": article.updated_at || new Date().toISOString(),
-    "author": {
-      "@type": "Person",
-      "name": authorName
+    mainEntityOfPage: {
+      "@type": "WebPage",
+      "@id": articleUrl,
     },
-    "publisher": {
+    headline: articleTitle,
+    image: [articleImageUrl],
+    datePublished: article.date ? new Date(article.date).toISOString() : article.created_at || new Date().toISOString(),
+    dateModified: article.updated_at || (article.date ? new Date(article.date).toISOString() : new Date().toISOString()),
+    author: {
+      "@type": isOrgAuthor ? "Organization" : "Person",
+      name: authorName,
+    },
+    publisher: {
       "@type": "Organization",
-      "name": "Sophpower Vietnam",
-      "logo": {
+      name: BRAND_NAME,
+      logo: {
         "@type": "ImageObject",
-        "url": `${baseUrl}/images/logo.png`
-      }
+        url: publisherLogoUrl,
+      },
     },
-    "description": (getVal(article.summary, locale) || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 160)
+    description: stripHtml(articleSummary, 160),
   };
+
+  const breadcrumbSchema = buildBreadcrumbJsonLd([
+    { name: t.products.homeBreadcrumb, url: `${baseUrl}/` },
+    { name: t.header.news, url: `${baseUrl}/news` },
+    { name: articleTitle, url: articleUrl },
+  ]);
 
   return (
     <div className="mx-auto max-w-4xl px-3 py-12 sm:px-4 lg:px-6">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(newsSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
       {/* Back Link */}
       <div className="mb-8">
@@ -245,7 +279,7 @@ export default async function NewsDetail({
                 {formatDate(article.date)}
               </span>
               <span className="text-gray-300">•</span>
-              <span>{t.newsList.authorLabel}: {article.author}</span>
+              <span>{t.newsList.authorLabel}: {authorName}</span>
             </div>
           </div>
         </ScrollReveal>

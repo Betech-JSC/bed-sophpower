@@ -1,10 +1,25 @@
 import React from "react";
 import Link from "next/link";
+import type { Metadata } from "next";
 import { Search, ArrowRight } from "lucide-react";
 import { api } from "@/lib/api";
 import { getLocaleServer } from "@/lib/get-locale-server";
 import { getVal } from "@/lib/i18n-utils";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
+import { BRAND_NAME, getSiteUrl } from "@/lib/brand";
+
+const baseUrl = getSiteUrl();
+
+export const metadata: Metadata = {
+  title: `Tìm kiếm - ${BRAND_NAME}`,
+  robots: {
+    index: false,
+    follow: true,
+  },
+  alternates: {
+    canonical: `${baseUrl}/search`,
+  },
+};
 
 export default async function SearchPage({
   searchParams,

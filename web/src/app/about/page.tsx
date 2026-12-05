@@ -5,17 +5,32 @@ import { siteDictionaries } from "@/i18n/site-dictionaries";
 import { api } from "@/lib/api";
 import type { Metadata } from "next";
 import ScrollReveal from "@/components/ScrollReveal";
+import { BRAND_NAME, getSiteUrl } from "@/lib/brand";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocaleServer();
   const t = siteDictionaries[locale];
+  const baseUrl = getSiteUrl();
+  const title = `${t.about.title} - ${BRAND_NAME}`;
+  const description = locale === "vi"
+    ? "Tìm hiểu về Sophchem Vietnam - nhà cung cấp hàng đầu nguyên liệu thực phẩm và nguyên liệu mỹ phẩm chất lượng cao, an toàn và đạt tiêu chuẩn quốc tế."
+    : "Learn more about Sophchem Vietnam - a leading supplier of premium, safe, and internationally certified food and cosmetic ingredients.";
+
   return {
-    title: `${t.about.title} - Sophchem Vietnam`,
-    description: locale === "vi" 
-      ? "Tìm hiểu về Sophchem Vietnam - nhà cung cấp hàng đầu nguyên liệu thực phẩm và nguyên liệu mỹ phẩm chất lượng cao, an toàn và đạt tiêu chuẩn quốc tế."
-      : "Learn more about Sophchem Vietnam - a leading supplier of premium, safe, and internationally certified food and cosmetic ingredients.",
+    title,
+    description,
+    alternates: {
+      canonical: `${baseUrl}/about`,
+    },
+    openGraph: {
+      type: "website",
+      url: `${baseUrl}/about`,
+      title,
+      description,
+      siteName: BRAND_NAME,
+    },
   };
 }
 
@@ -105,7 +120,7 @@ export default async function About() {
                 <div className="rounded-2xl overflow-hidden bg-gray-55 border border-gray-200 shadow-sm relative group">
                   <img
                     src={overviewImage}
-                    alt="Sophpower Global Trade Network"
+                    alt="Sophchem Vietnam Global Trade Network"
                     className="w-full h-auto object-cover max-h-[450px] group-hover:scale-102 transition-transform duration-550"
                   />
                   <div className="absolute inset-0 border border-black/5 rounded-2xl pointer-events-none" />
@@ -126,7 +141,7 @@ export default async function About() {
                 <div className="rounded-2xl overflow-hidden bg-gray-55 border border-gray-200 shadow-sm relative group">
                   <img
                     src={labImage}
-                    alt="Sophpower Chemical Laboratory Quality Control"
+                    alt="Sophchem Vietnam Chemical Laboratory Quality Control"
                     className="w-full h-auto object-cover max-h-[450px] group-hover:scale-102 transition-transform duration-550"
                   />
                   <div className="absolute inset-0 border border-black/5 rounded-2xl pointer-events-none" />

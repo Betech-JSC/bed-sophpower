@@ -1,10 +1,37 @@
 import React from "react";
 import Link from "next/link";
+import type { Metadata } from "next";
 import { FileText, ArrowRight } from "lucide-react";
 import { getLocaleServer } from "@/lib/get-locale-server";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
 import { api } from "@/lib/api";
 import { getVal } from "@/lib/i18n-utils";
+import { BRAND_NAME, buildBreadcrumbJsonLd, getSiteUrl } from "@/lib/brand";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getLocaleServer();
+  const t = siteDictionaries[locale];
+  const baseUrl = getSiteUrl();
+  const title = `${t.policies.bannerTitle} - ${BRAND_NAME}`;
+  const description = locale === "vi"
+    ? "Chính sách chất lượng, bảo mật thông tin đối tác và điều khoản hợp tác cung ứng nguyên liệu tại Sophchem Vietnam."
+    : "Quality standards, partner privacy policy, and supply cooperation terms at Sophchem Vietnam.";
+
+  return {
+    title,
+    description,
+    alternates: {
+      canonical: `${baseUrl}/policies`,
+    },
+    openGraph: {
+      type: "website",
+      url: `${baseUrl}/policies`,
+      title,
+      description,
+      siteName: BRAND_NAME,
+    },
+  };
+}
 
 interface Policy {
   id: string;
@@ -79,8 +106,18 @@ export default async function Policies() {
     }));
   }
 
+  const baseUrl = getSiteUrl();
+  const breadcrumbSchema = buildBreadcrumbJsonLd([
+    { name: t.products.homeBreadcrumb, url: `${baseUrl}/` },
+    { name: t.policies.bannerTitle, url: `${baseUrl}/policies` },
+  ]);
+
   return (
     <div className="flex flex-col min-h-screen">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+      />
       {/* Banner */}
       <section
         className="relative py-28 lg:py-36 bg-cover bg-center text-white"

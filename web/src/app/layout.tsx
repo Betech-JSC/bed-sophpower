@@ -34,10 +34,24 @@ export const viewport: Viewport = {
 };
 
 import { getLocaleServer } from "@/lib/get-locale-server";
+import {
+  BRAND_NAME,
+  BRAND_SHORT,
+  DEFAULT_ADDRESS_VI,
+  DEFAULT_EMAIL,
+  DEFAULT_PHONE,
+  LEGAL_NAME,
+  PARENT_ORG_NAME,
+  PARENT_ORG_URL,
+  getSettingValue,
+  getSiteUrl,
+  sanitizePhone,
+  toAbsoluteUrl,
+} from "@/lib/brand";
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocaleServer();
-  let settings: any = null;
+  let settings: Awaited<ReturnType<typeof api.getSettings>> | null = null;
   try {
     settings = await api.getSettings();
   } catch (e) {
@@ -45,8 +59,8 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 
   const title = locale === "vi"
-    ? (settings?.meta_title_vi || "Sophchem Vietnam - Nguyên liệu Thực phẩm & Mỹ phẩm")
-    : (settings?.meta_title_en || "Sophchem Vietnam - Premium Food & Cosmetic Ingredients");
+    ? (settings?.meta_title_vi || `${BRAND_NAME} - Nguyên liệu Thực phẩm & Mỹ phẩm`)
+    : (settings?.meta_title_en || `${BRAND_NAME} - Premium Food & Cosmetic Ingredients`);
 
   const description = locale === "vi"
     ? (settings?.meta_desc_vi || "Sophchem là công ty thương mại đa quốc gia có trụ sở tại Việt Nam, chuyên cung cấp các giải pháp nguyên liệu thực phẩm và mỹ phẩm chất lượng cao, an toàn và đạt tiêu chuẩn quốc tế.")
@@ -56,30 +70,35 @@ export async function generateMetadata(): Promise<Metadata> {
     ? (settings?.meta_keywords_vi || "phụ gia thực phẩm, nguyên liệu mỹ phẩm, Beta-carotene, Carmine, Niacinamide")
     : (settings?.meta_keywords_en || "food additives, cosmetic ingredients, Beta-carotene, Carmine, Niacinamide");
 
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-  let shareImageUrl = settings?.site_logo ? api.getImageUrl(settings.site_logo) : `${baseUrl}/images/logo.png`;
-  if (shareImageUrl.startsWith("/")) {
-    shareImageUrl = `${baseUrl}${shareImageUrl}`;
-  }
+  const baseUrl = getSiteUrl();
+  const shareImageUrl =
+    toAbsoluteUrl(settings?.site_logo ? api.getImageUrl(settings.site_logo) : "/images/logo.png", baseUrl) ||
+    `${baseUrl}/images/logo.png`;
+
+  const googleVerification =
+    getSettingValue(settings, "google_site_verification") ||
+    process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim() ||
+    undefined;
 
   return {
+    metadataBase: new URL(baseUrl),
     title,
     description,
     keywords,
+    ...(googleVerification ? { verification: { google: googleVerification } } : {}),
     icons: {
       icon: settings?.site_favicon ? api.getImageUrl(settings.site_favicon) : "/favicon.ico",
     },
     openGraph: {
       type: "website",
-      url: baseUrl,
       title,
       description,
-      siteName: "Sophchem Vietnam",
+      siteName: BRAND_NAME,
       images: [{
         url: shareImageUrl,
         width: 800,
         height: 800,
-        alt: "Sophchem Vietnam Logo",
+        alt: `${BRAND_NAME} Logo`,
       }],
     },
     twitter: {
@@ -97,41 +116,91 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const locale = await getLocaleServer();
-  let settings: any = null;
-  let translations: any = null;
-  try {
-    settings = await api.getSettings();
-  } catch (e) {
-    console.error("Failed to load settings in RootLayout:", e);
-  }
-
-  try {
-    translations = await api.getTranslations();
-  } catch (e) {
-  }
+  const [settings, translations, categories] = await Promise.all([
+    api.getSettings().catch((e) => {
+      console.error("Failed to load settings in RootLayout:", e);
+      return undefined;
+    }),
+    api.getTranslations().catch(() => null),
+    api.getProductCategories().catch((e) => {
+      console.error("Failed to load product categories in RootLayout:", e);
+      return undefined;
+    }),
+  ]);
 
   if (translations) {
     applyDynamicTranslations(translations);
   }
 
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-  const orgSchema = {
+  const baseUrl = getSiteUrl();
+  const logoUrl =
+    toAbsoluteUrl(settings?.site_logo ? api.getImageUrl(settings.site_logo) : "/images/logo.png", baseUrl) ||
+    `${baseUrl}/images/logo.png`;
+  const contactPhone = getSettingValue(settings, "contact_phone") || DEFAULT_PHONE;
+  const contactEmail = getSettingValue(settings, "contact_email") || DEFAULT_EMAIL;
+  const contactAddress = getSettingValue(settings, "contact_address_vi") || DEFAULT_ADDRESS_VI;
+
+  const rawZalo = getSettingValue(settings, "social_zalo");
+  const normalizedZalo = rawZalo
+    ? (/^https?:\/\//i.test(rawZalo)
+        ? rawZalo
+        : sanitizePhone(rawZalo)
+        ? `https://zalo.me/${sanitizePhone(rawZalo)}`
+        : undefined)
+    : undefined;
+
+  const sameAs = [
+    getSettingValue(settings, "social_facebook"),
+    getSettingValue(settings, "social_linkedin"),
+    getSettingValue(settings, "social_youtube"),
+    normalizedZalo,
+  ].filter((url): url is string => Boolean(url && /^https?:\/\//i.test(url)));
+
+  const orgSchema: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "Organization",
-    "name": "Sophchem Vietnam",
-    "url": baseUrl,
-    "logo": settings?.site_logo ? api.getImageUrl(settings.site_logo) : `${baseUrl}/images/logo.png`,
-    "contactPoint": settings?.contact_phone ? {
+    name: BRAND_NAME,
+    alternateName: BRAND_SHORT,
+    legalName: LEGAL_NAME,
+    url: baseUrl,
+    logo: logoUrl,
+    email: contactEmail,
+    parentOrganization: {
+      "@type": "Organization",
+      name: PARENT_ORG_NAME,
+      url: PARENT_ORG_URL,
+    },
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: contactAddress,
+      addressLocality: "Ho Chi Minh City",
+      addressCountry: "VN",
+    },
+    contactPoint: {
       "@type": "ContactPoint",
-      "telephone": settings.contact_phone,
-      "contactType": "customer service"
-    } : undefined,
-    "sameAs": [
-      settings?.social_facebook,
-      settings?.social_linkedin,
-      settings?.social_youtube,
-      settings?.social_zalo ? (settings.social_zalo.startsWith("http") ? settings.social_zalo : `https://zalo.me/${settings.social_zalo}`) : undefined
-    ].filter(Boolean),
+      telephone: contactPhone,
+      email: contactEmail,
+      contactType: "customer service",
+      areaServed: "VN",
+      availableLanguage: ["Vietnamese", "English"],
+    },
+  };
+
+  if (sameAs.length > 0) {
+    orgSchema.sameAs = sameAs;
+  }
+
+  const websiteSchema = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: BRAND_NAME,
+    alternateName: BRAND_SHORT,
+    url: baseUrl,
+    potentialAction: {
+      "@type": "SearchAction",
+      target: `${baseUrl}/search?keyword={search_term_string}`,
+      "query-input": "required name=search_term_string",
+    },
   };
 
   return (
@@ -140,6 +209,10 @@ export default async function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(orgSchema) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
         />
         {settings?.header_scripts && (
           <div
@@ -167,10 +240,10 @@ export default async function RootLayout({
               shadow="0 0 10px #106d38,0 0 5px #106d38"
             />
             <div className="flex min-h-screen flex-col bg-white text-gray-900">
-              <SophchemHeader />
+              <SophchemHeader initialSettings={settings} initialCategories={categories} />
               <main className="flex-1">{children}</main>
-              <Footer />
-              <Toolbar />
+              <Footer initialSettings={settings} initialCategories={categories} />
+              <Toolbar initialSettings={settings} />
             </div>
           </ThemeProvider>
         </I18nProvider>

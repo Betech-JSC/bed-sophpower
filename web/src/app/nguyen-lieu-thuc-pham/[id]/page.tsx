@@ -9,6 +9,15 @@ import { getVal } from "@/lib/i18n-utils";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
 import type { Metadata } from "next";
 import ScrollReveal from "@/components/ScrollReveal";
+import {
+  BRAND_NAME,
+  buildBreadcrumbJsonLd,
+  buildProductJsonLd,
+  formatBrandTitle,
+  getSiteUrl,
+  getZaloUrl,
+  toAbsoluteUrl,
+} from "@/lib/brand";
 
 export async function generateMetadata({
   params,
@@ -23,7 +32,7 @@ export async function generateMetadata({
   const secret = sParams?.secret || "";
   const locale = await getLocaleServer();
   const product = await api.getProduct(id, preview, secret).catch(() => null);
-  
+
   if (!product) return {};
 
   const customTitle = product.seo_title ? getVal(product.seo_title, locale) : "";
@@ -39,14 +48,13 @@ export async function generateMetadata({
     description = cleanDesc ? `${cleanDesc}...` : "";
   }
 
-  const formattedTitle = name.includes("Sophpower") ? name : `${name} - Sophpower Vietnam`;
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-  
+  const formattedTitle = formatBrandTitle(name);
+  const baseUrl = getSiteUrl();
+  const canonicalUrl = `${baseUrl}/nguyen-lieu-thuc-pham/${product.slug || id}`;
+
   const customOgImage = product.og_image ? api.getImageUrl(product.og_image) : "";
-  let imageUrl = customOgImage || (product.image ? api.getImageUrl(product.image) : `${baseUrl}/images/logo.png`);
-  if (imageUrl.startsWith("/")) {
-    imageUrl = `${baseUrl}${imageUrl}`;
-  }
+  const rawImageUrl = customOgImage || (product.image ? api.getImageUrl(product.image) : "/images/logo.png");
+  const imageUrl = toAbsoluteUrl(rawImageUrl, baseUrl) || `${baseUrl}/images/logo.png`;
   const hasCustomImage = !!customOgImage || !!product.image;
 
   return {
@@ -55,13 +63,14 @@ export async function generateMetadata({
     keywords: customKeywords || undefined,
     robots: robots || undefined,
     alternates: {
-      canonical: product.canonical_url || `${baseUrl}/${locale === "vi" ? "nguyen-lieu-thuc-pham" : "food-ingredients"}/${id}`,
+      canonical: product.canonical_url || canonicalUrl,
     },
     openGraph: {
       type: "website",
-      url: `${baseUrl}/${locale === "vi" ? "nguyen-lieu-thuc-pham" : "food-ingredients"}/${id}`,
+      url: canonicalUrl,
       title: formattedTitle,
       description: description || undefined,
+      siteName: BRAND_NAME,
       images: [{
         url: imageUrl,
         width: hasCustomImage ? 1200 : 800,
@@ -98,35 +107,44 @@ export default async function FoodProductDetail({
     notFound();
   }
 
-  // Fetch all food products to calculate related products
-  const allFoodProducts = await api.getProducts('food').catch(() => []);
+  // Fetch related food products & settings in parallel
+  const [allFoodProducts, settings] = await Promise.all([
+    api.getProducts('food').catch(() => []),
+    api.getSettings().catch(() => null),
+  ]);
   const relatedList = allFoodProducts
-    .filter((item) => String(item.id) !== String(id))
+    .filter((item) => String(item.id) !== String(product.id) && item.slug !== id)
     .slice(0, 3);
 
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-  const productUrl = `${baseUrl}/${locale === "vi" ? "nguyen-lieu-thuc-pham" : "food-ingredients"}/${product.slug || product.id}`;
-  
-  const productSchema = {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    "name": getVal(product.name, locale),
-    "image": product.image ? api.getImageUrl(product.image) : undefined,
-    "description": (getVal(product.desc, locale) || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 160),
-    "category": getVal(product.category, locale),
-    "offers": {
-      "@type": "Offer",
-      "priceCurrency": "VND",
-      "availability": "https://schema.org/InStock",
-      "url": productUrl,
-    }
-  };
+  const baseUrl = getSiteUrl();
+  const productName = getVal(product.name, locale);
+  const productUrl = `${baseUrl}/nguyen-lieu-thuc-pham/${product.slug || id}`;
+  const zaloHref = getZaloUrl(settings);
+
+  const productSchema = buildProductJsonLd({
+    name: productName,
+    description: getVal(product.desc, locale),
+    image: product.image ? api.getImageUrl(product.image) : undefined,
+    url: productUrl,
+    category: getVal(product.category, locale),
+    baseUrl,
+  });
+
+  const breadcrumbSchema = buildBreadcrumbJsonLd([
+    { name: t.products.homeBreadcrumb, url: `${baseUrl}/` },
+    { name: t.products.foodBreadcrumb, url: `${baseUrl}/nguyen-lieu-thuc-pham` },
+    { name: productName, url: productUrl },
+  ]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
       {/* Breadcrumbs */}
       <nav className="mb-8 flex flex-wrap items-center gap-2 text-sm text-gray-500" aria-label="Breadcrumb">
@@ -193,7 +211,7 @@ export default async function FoodProductDetail({
                 {t.products.inquiryFoodButton}
               </Link>
               <a
-                href="https://zalo.me/0969700520"
+                href={zaloHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#0068ff] px-6 py-3 font-semibold text-white hover:bg-[#0056d6] transition-colors shadow-md shadow-[#0068ff]/10 text-sm sm:text-base"

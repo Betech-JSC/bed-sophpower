@@ -7,26 +7,59 @@ import { useI18n } from "@/i18n/provider";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
 import { api, ProductCategory } from "@/lib/api";
 import { getVal } from "@/lib/i18n-utils";
+import {
+  BRAND_NAME,
+  DEFAULT_ADDRESS_EN,
+  DEFAULT_ADDRESS_VI,
+  DEFAULT_EMAIL,
+  DEFAULT_PHONE,
+  PARENT_ORG_NAME,
+  PARENT_ORG_URL,
+  SettingsRecord,
+  getSettingValue,
+  getZaloUrl,
+  sanitizePhone,
+} from "@/lib/brand";
 
-export default function Footer() {
+interface FooterProps {
+  initialSettings?: SettingsRecord;
+  initialCategories?: ProductCategory[];
+}
+
+export default function Footer({ initialSettings, initialCategories }: FooterProps = {}) {
   const { locale } = useI18n();
   const t = siteDictionaries[locale];
 
-  const [settings, setSettings] = useState<any>(null);
-  const [rootCategories, setRootCategories] = useState<ProductCategory[]>([]);
+  const [settings, setSettings] = useState<SettingsRecord>(initialSettings ?? null);
+  const [rootCategories, setRootCategories] = useState<ProductCategory[]>(initialCategories ?? []);
 
   useEffect(() => {
-    api.getSettings()
-      .then(setSettings)
-      .catch((err) => console.error("Failed to load settings in footer:", err));
+    if (initialSettings === undefined) {
+      api.getSettings()
+        .then(setSettings)
+        .catch((err) => console.error("Failed to load settings in footer:", err));
+    }
 
-    api.getProductCategories()
-      .then(setRootCategories)
-      .catch((err) => console.error("Failed to load product categories in footer:", err));
-  }, []);
+    if (initialCategories === undefined) {
+      api.getProductCategories()
+        .then(setRootCategories)
+        .catch((err) => console.error("Failed to load product categories in footer:", err));
+    }
+  }, [initialSettings, initialCategories]);
 
-  const rawPhone = settings?.contact_phone || "0969 700 520";
-  const sanitizedPhone = rawPhone.replace(/[^0-9]/g, "");
+  const rawPhone = getSettingValue(settings, "contact_phone") || DEFAULT_PHONE;
+  const sanitizedPhone = sanitizePhone(rawPhone) || sanitizePhone(DEFAULT_PHONE);
+  const contactEmail = getSettingValue(settings, "contact_email") || DEFAULT_EMAIL;
+  const contactAddress =
+    locale === "vi"
+      ? (getSettingValue(settings, "contact_address_vi") || DEFAULT_ADDRESS_VI)
+      : (getSettingValue(settings, "contact_address_en") || DEFAULT_ADDRESS_EN);
+  const zaloHref = getZaloUrl(settings);
+  const siteLogo = getSettingValue(settings, "site_logo");
+  const socialFacebook = getSettingValue(settings, "social_facebook");
+  const socialLinkedin = getSettingValue(settings, "social_linkedin");
+  const socialYoutube = getSettingValue(settings, "social_youtube");
+  const socialGlobe = getSettingValue(settings, "social_globe");
 
   const productLinks = rootCategories.length > 0
     ? rootCategories.map((cat) => ({
@@ -107,15 +140,15 @@ export default function Footer() {
           {/* Left: Brand Logo */}
           <div className="shrink-0 space-y-2.5 max-w-xs sm:max-w-sm">
             <a
-              href={settings?.social_globe || "https://www.sophpower.net"}
+              href={socialGlobe || PARENT_ORG_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="block hover:opacity-90 transition-opacity"
             >
-              {settings?.site_logo ? (
+              {siteLogo ? (
                 <img
-                  src={api.getImageUrl(settings.site_logo)}
-                  alt="Sophchem Logo"
+                  src={api.getImageUrl(siteLogo)}
+                  alt={`${BRAND_NAME} Logo`}
                   className="h-14 w-auto object-contain hover:scale-102 transition-transform duration-300"
                 />
               ) : (
@@ -130,12 +163,12 @@ export default function Footer() {
             <div className="pt-1 flex flex-wrap items-center gap-1.5 text-xs sm:text-sm">
               <span className="text-brand-green-light font-medium">{t.footer.divisionText}</span>
               <a
-                href="https://www.sophpower.net"
+                href={PARENT_ORG_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-brand-green-light font-bold hover:underline transition-colors"
               >
-                SOPHPOWER
+                {PARENT_ORG_NAME}
               </a>
             </div>
           </div>
@@ -185,9 +218,9 @@ export default function Footer() {
           <div className="flex flex-col items-start lg:items-end gap-6 w-full lg:w-auto">
             {/* Social Icons */}
             <div className="flex gap-5">
-              {(settings === null || settings?.social_facebook) && (
+              {socialFacebook && (
                 <a
-                  href={settings?.social_facebook || "https://facebook.com"}
+                  href={socialFacebook}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-brand-green-light hover:text-white hover:scale-110 active:scale-95 transition-all duration-300 p-1"
@@ -196,9 +229,9 @@ export default function Footer() {
                   <Facebook className="w-5 h-5" />
                 </a>
               )}
-              {(settings === null || settings?.social_linkedin) && (
+              {socialLinkedin && (
                 <a
-                  href={settings?.social_linkedin || "https://linkedin.com"}
+                  href={socialLinkedin}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-brand-green-light hover:text-white hover:scale-110 active:scale-95 transition-all duration-300 p-1"
@@ -207,9 +240,9 @@ export default function Footer() {
                   <Linkedin className="w-5 h-5" />
                 </a>
               )}
-              {(settings === null || settings?.social_youtube) && (
+              {socialYoutube && (
                 <a
-                  href={settings?.social_youtube || "https://youtube.com"}
+                  href={socialYoutube}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-brand-green-light hover:text-white hover:scale-110 active:scale-95 transition-all duration-300 p-1"
@@ -218,27 +251,21 @@ export default function Footer() {
                   <Youtube className="w-5 h-5" />
                 </a>
               )}
-              {(settings === null || settings?.social_globe) && (
-                <a
-                  href={settings?.social_globe || "https://www.sophpower.net"}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-brand-green-light hover:text-white hover:scale-110 active:scale-95 transition-all duration-300 p-1"
-                  aria-label="Website"
-                >
-                  <Globe className="w-5 h-5" />
-                </a>
-              )}
+              <a
+                href={socialGlobe || PARENT_ORG_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-brand-green-light hover:text-white hover:scale-110 active:scale-95 transition-all duration-300 p-1"
+                aria-label="Website"
+              >
+                <Globe className="w-5 h-5" />
+              </a>
             </div>
 
             {/* Capsule Pill Buttons */}
             <div className="flex flex-col gap-3 w-full sm:w-auto">
               <a
-                href={
-                  settings?.social_zalo
-                    ? (settings.social_zalo.startsWith("http") ? settings.social_zalo : `https://zalo.me/${settings.social_zalo.replace(/[^0-9]/g, "")}`)
-                    : "https://zalo.me/0969700520"
-                }
+                href={zaloHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-between gap-4 bg-white hover:bg-gray-100 text-gray-900 rounded-full px-5 py-2.5 font-bold tracking-wider text-xs uppercase shadow-md hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 w-full sm:w-auto cursor-pointer"
@@ -252,7 +279,7 @@ export default function Footer() {
                 href={`tel:${sanitizedPhone}`}
                 className="inline-flex items-center justify-between gap-4 bg-white hover:bg-gray-100 text-gray-900 rounded-full px-5 py-2.5 font-bold tracking-wider text-xs uppercase shadow-md hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 w-full sm:w-auto cursor-pointer"
               >
-                <span>{t.footer.hotline}</span>
+                <span>HOTLINE: {rawPhone}</span>
                 <span className="bg-[#106d38] text-white p-1 rounded-full shrink-0">
                   <Phone className="w-3.5 h-3.5" />
                 </span>
@@ -277,7 +304,7 @@ export default function Footer() {
             <p className="font-medium text-gray-300">
               Website:{" "}
               <a
-                href="https://www.sophpower.net"
+                href={PARENT_ORG_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-brand-green-light hover:underline font-semibold"
@@ -285,12 +312,8 @@ export default function Footer() {
                 www.sophpower.net
               </a>
             </p>
-            <p className="font-medium text-gray-300">Email: {settings?.contact_email || "vnsp4@sophpower.com"}</p>
-            <p>
-              {locale === "vi"
-                ? (settings?.contact_address_vi || t.footer.address)
-                : (settings?.contact_address_en || t.footer.address)}
-            </p>
+            <p className="font-medium text-gray-300">Email: {contactEmail}</p>
+            <p>{contactAddress}</p>
           </div>
         </div>
 

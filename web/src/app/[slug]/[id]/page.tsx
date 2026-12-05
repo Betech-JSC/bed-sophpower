@@ -2,17 +2,46 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Mail } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, ProductCategory } from "@/lib/api";
 import ProductTabs from "@/components/ProductTabs";
 import { getLocaleServer } from "@/lib/get-locale-server";
 import { getVal } from "@/lib/i18n-utils";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
 import type { Metadata } from "next";
 import ScrollReveal from "@/components/ScrollReveal";
+import {
+  BRAND_NAME,
+  buildBreadcrumbJsonLd,
+  buildProductJsonLd,
+  formatBrandTitle,
+  getSiteUrl,
+  getZaloUrl,
+  toAbsoluteUrl,
+} from "@/lib/brand";
 
 interface DynamicProductPageProps {
   params: Promise<{ slug: string; id: string }>;
   searchParams?: Promise<{ preview?: string; secret?: string }>;
+}
+
+const RESERVED_SLUGS = ["about", "contact", "news", "recruitment", "search", "policies", "admin", "docs"];
+
+function findCategoryWithRoot(
+  categories: ProductCategory[],
+  targetSlug: string,
+  rootCategory?: ProductCategory
+): { matched: ProductCategory; root: ProductCategory } | null {
+  for (const cat of categories) {
+    const currentRoot = rootCategory || cat;
+    if (cat.slug === targetSlug) {
+      return { matched: cat, root: currentRoot };
+    }
+    if (cat.children && cat.children.length > 0) {
+      const found = findCategoryWithRoot(cat.children, targetSlug, currentRoot);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
 export async function generateMetadata({
@@ -20,13 +49,21 @@ export async function generateMetadata({
   searchParams,
 }: DynamicProductPageProps): Promise<Metadata> {
   const { slug, id } = await params;
+  if (RESERVED_SLUGS.includes(slug)) return {};
+
   const sParams = await searchParams;
   const preview = sParams?.preview === "true";
   const secret = sParams?.secret || "";
   const locale = await getLocaleServer();
-  const product = await api.getProduct(id, preview, secret).catch(() => null);
+  const [product, categories] = await Promise.all([
+    api.getProduct(id, preview, secret).catch(() => null),
+    api.getProductCategories().catch(() => []),
+  ]);
 
   if (!product) return {};
+
+  const catMatch = findCategoryWithRoot(categories, slug);
+  if (!catMatch || catMatch.matched.type !== product.type) return {};
 
   const customTitle = product.seo_title ? getVal(product.seo_title, locale) : "";
   const customDesc = product.seo_desc ? getVal(product.seo_desc, locale) : "";
@@ -41,14 +78,14 @@ export async function generateMetadata({
     description = cleanDesc ? `${cleanDesc}...` : "";
   }
 
-  const formattedTitle = name.includes("Sophpower") || name.includes("Sophchem") ? name : `${name} - Sophchem Vietnam`;
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+  const formattedTitle = formatBrandTitle(name);
+  const baseUrl = getSiteUrl();
+  const canonicalCatSlug = catMatch.root.slug || catMatch.matched.slug;
+  const canonicalUrl = `${baseUrl}/${canonicalCatSlug}/${product.slug || id}`;
 
   const customOgImage = product.og_image ? api.getImageUrl(product.og_image) : "";
-  let imageUrl = customOgImage || (product.image ? api.getImageUrl(product.image) : `${baseUrl}/images/logo.png`);
-  if (imageUrl.startsWith("/")) {
-    imageUrl = `${baseUrl}${imageUrl}`;
-  }
+  const rawImageUrl = customOgImage || (product.image ? api.getImageUrl(product.image) : "/images/logo.png");
+  const imageUrl = toAbsoluteUrl(rawImageUrl, baseUrl) || `${baseUrl}/images/logo.png`;
   const hasCustomImage = !!customOgImage || !!product.image;
 
   return {
@@ -57,13 +94,14 @@ export async function generateMetadata({
     keywords: customKeywords || undefined,
     robots: robots || undefined,
     alternates: {
-      canonical: product.canonical_url || `${baseUrl}/${slug}/${id}`,
+      canonical: product.canonical_url || canonicalUrl,
     },
     openGraph: {
       type: "website",
-      url: `${baseUrl}/${slug}/${id}`,
+      url: canonicalUrl,
       title: formattedTitle,
       description: description || undefined,
+      siteName: BRAND_NAME,
       images: [{
         url: imageUrl,
         width: hasCustomImage ? 1200 : 800,
@@ -92,52 +130,57 @@ export default async function DynamicProductDetailPage({
   const t = siteDictionaries[locale];
 
   // Exclude static routes if hit
-  const reservedSlugs = ["about", "contact", "news", "recruitment", "search", "policies", "admin"];
-  if (reservedSlugs.includes(slug)) {
+  if (RESERVED_SLUGS.includes(slug)) {
     notFound();
   }
 
-  // Fetch product from API
-  const product = await api.getProduct(id, preview, secret).catch(() => null);
+  // Fetch product & categories to validate slug and prevent duplicate-content soft 200s
+  const [product, categories] = await Promise.all([
+    api.getProduct(id, preview, secret).catch(() => null),
+    api.getProductCategories().catch(() => []),
+  ]);
+
   if (!product) {
     notFound();
   }
 
-  // Fetch category info if available
-  let categoryName = getVal(product.category, locale);
-  try {
-    const categories = await api.getProductCategories();
-    const currentCategory = categories.find((c) => c.slug === slug);
-    if (currentCategory) {
-      categoryName = getVal(currentCategory.name, locale);
-    }
-  } catch (e) {
-    console.error("Error fetching category info:", e);
+  const catMatch = findCategoryWithRoot(categories, slug);
+  if (!catMatch || catMatch.matched.type !== product.type) {
+    notFound();
   }
 
-  // Fetch related products of the same type
-  const allProducts = await api.getProducts(product.type).catch(() => []);
+  const canonicalCatSlug = catMatch.root.slug || catMatch.matched.slug;
+  const categoryName = getVal(catMatch.matched.name, locale) || getVal(product.category, locale);
+
+  // Fetch related products & settings in parallel
+  const [allProducts, settings] = await Promise.all([
+    api.getProducts(product.type).catch(() => []),
+    api.getSettings().catch(() => null),
+  ]);
+
   const relatedList = allProducts
     .filter((item) => String(item.id) !== String(product.id) && item.slug !== id)
     .slice(0, 3);
 
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-  const productUrl = `${baseUrl}/${slug}/${product.slug || product.id}`;
+  const baseUrl = getSiteUrl();
+  const productName = getVal(product.name, locale);
+  const productUrl = `${baseUrl}/${canonicalCatSlug}/${product.slug || id}`;
+  const zaloHref = getZaloUrl(settings);
 
-  const productSchema = {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    "name": getVal(product.name, locale),
-    "image": product.image ? api.getImageUrl(product.image) : undefined,
-    "description": (getVal(product.desc, locale) || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 160),
-    "category": categoryName,
-    "offers": {
-      "@type": "Offer",
-      "priceCurrency": "VND",
-      "availability": "https://schema.org/InStock",
-      "url": productUrl,
-    }
-  };
+  const productSchema = buildProductJsonLd({
+    name: productName,
+    description: getVal(product.desc, locale),
+    image: product.image ? api.getImageUrl(product.image) : undefined,
+    url: productUrl,
+    category: categoryName,
+    baseUrl,
+  });
+
+  const breadcrumbSchema = buildBreadcrumbJsonLd([
+    { name: t.products.homeBreadcrumb, url: `${baseUrl}/` },
+    { name: categoryName, url: `${baseUrl}/${canonicalCatSlug}` },
+    { name: productName, url: productUrl },
+  ]);
 
   const isFood = product.type === "food";
 
@@ -147,6 +190,10 @@ export default async function DynamicProductDetailPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }}
       />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+      />
       {/* Breadcrumbs */}
       <nav className="mb-8 flex flex-wrap items-center gap-2 text-sm text-gray-500" aria-label="Breadcrumb">
         <Link href="/" className="hover:text-brand-green transition-colors">
@@ -154,7 +201,7 @@ export default async function DynamicProductDetailPage({
         </Link>
         <span className="text-gray-400">/</span>
         <Link 
-          href={`/${slug}`} 
+          href={`/${canonicalCatSlug}`} 
           className="hover:text-brand-green transition-colors"
         >
           {categoryName}
@@ -212,7 +259,7 @@ export default async function DynamicProductDetailPage({
                 {isFood ? t.products.inquiryFoodButton : t.products.inquiryCosmeticButton}
               </Link>
               <a
-                href="https://zalo.me/0969700520"
+                href={zaloHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#0068ff] px-6 py-3 font-semibold text-white hover:bg-[#0056d6] transition-colors shadow-md shadow-[#0068ff]/10 text-sm sm:text-base"
@@ -241,7 +288,7 @@ export default async function DynamicProductDetailPage({
           {relatedList.map((item, index) => (
             <ScrollReveal key={item.id} direction="up" delay={index * 100} duration={600} className="h-full">
               <Link
-                href={`/${slug}/${item.slug || item.id}`}
+                href={`/${canonicalCatSlug}/${item.slug || item.id}`}
                 className="group flex flex-col h-full rounded-xl bg-white border border-gray-200 overflow-hidden hover:border-brand-green/30 hover:shadow-[0_4px_12px_rgba(16,109,56,0.08)] transition-all duration-300"
               >
                 {/* Product Image */}
