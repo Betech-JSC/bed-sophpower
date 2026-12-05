@@ -7,6 +7,10 @@ import Footer from "@/components/layout/footer";
 export const metadata: Metadata = {
     title: "Documentation | AG Kit",
     description: "Complete documentation for AG Kit - AI Agent templates with Skills, Agents, and Workflows.",
+    robots: {
+        index: false,
+        follow: false,
+    },
 };
 
 export default function DocsLayout({
