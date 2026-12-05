@@ -9,46 +9,53 @@ import { siteDictionaries } from "@/i18n/site-dictionaries";
 import { api, type ArticleCategory } from "@/lib/api";
 import ScrollReveal from "@/components/ScrollReveal";
 
-interface Article {
-  id: number;
-  title: string;
-  summary: string;
-  content: string;
-  date: string;
-  image: string;
-  category: string;
-  author: string;
+interface NewsClientProps {
+  initialArticles: any[];
+  initialCategories?: ArticleCategory[];
+  initialBannerImage?: string | null;
 }
 
-export default function NewsClient({ initialArticles }: { initialArticles: any[] }) {
+export default function NewsClient({
+  initialArticles,
+  initialCategories,
+  initialBannerImage,
+}: NewsClientProps) {
   const { locale } = useI18n();
   const t = siteDictionaries[locale];
-  const [bannerImage, setBannerImage] = useState("/images/banner-news.png");
-  const [categories, setCategories] = useState<ArticleCategory[]>([]);
+  const [bannerImage, setBannerImage] = useState(initialBannerImage || "/images/banner-news.png");
+  const [categories, setCategories] = useState<ArticleCategory[]>(initialCategories ?? []);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | "all">("all");
 
   useEffect(() => {
     let cancelled = false;
 
-    api.getPageBanner("news").then((banner) => {
-      if (cancelled) return;
-      setBannerImage(banner?.image ? api.getImageUrl(banner.image) : "/images/banner-news.png");
-    }).catch((err) => {
-      console.error("Failed to load news page banner:", err);
-      if (!cancelled) setBannerImage("/images/banner-news.png");
-    });
+    if (initialBannerImage === undefined) {
+      api.getPageBanner("news").then((banner) => {
+        if (cancelled) return;
+        setBannerImage(banner?.image ? api.getImageUrl(banner.image) : "/images/banner-news.png");
+      }).catch((err) => {
+        console.error("Failed to load news page banner:", err);
+        if (!cancelled) setBannerImage("/images/banner-news.png");
+      });
+    } else {
+      setBannerImage(initialBannerImage || "/images/banner-news.png");
+    }
 
-    api.getNewsCategories().then((cats) => {
-      if (cancelled) return;
-      setCategories(cats);
-    }).catch((err) => {
-      console.error("Failed to load news categories dynamically:", err);
-    });
+    if (initialCategories === undefined) {
+      api.getNewsCategories().then((cats) => {
+        if (cancelled) return;
+        setCategories(cats);
+      }).catch((err) => {
+        console.error("Failed to load news categories dynamically:", err);
+      });
+    } else {
+      setCategories(initialCategories);
+    }
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialBannerImage, initialCategories]);
 
   const isAllSelected = selectedCategoryId === "all";
 
@@ -71,7 +78,7 @@ export default function NewsClient({ initialArticles }: { initialArticles: any[]
 
   const featuredArticle = initialArticles[0];
   const gridArticles = isAllSelected
-    ? filteredArticles.slice(1) 
+    ? filteredArticles.slice(1)
     : filteredArticles;
 
   const formatDate = (dateString: string) => {
@@ -119,7 +126,7 @@ export default function NewsClient({ initialArticles }: { initialArticles: any[]
                   <div className="w-full lg:w-[50%] h-64 sm:h-80 lg:h-auto relative bg-gray-55 overflow-hidden shrink-0">
                     <img
                       src={api.getImageUrl(featuredArticle.image)}
-                      alt={featuredArticle.title}
+                      alt={getVal(featuredArticle.title, locale)}
                       className="absolute inset-0 h-full w-full object-cover"
                     />
                   </div>
@@ -133,7 +140,7 @@ export default function NewsClient({ initialArticles }: { initialArticles: any[]
                         <span className="text-gray-300 group-hover:text-white/60">&nbsp;•&nbsp;</span>
                         <span className="text-brand-green group-hover:text-white/95">{getVal(featuredArticle.category, locale)}</span>
                       </div>
-                      <h3 className="text-xl sm:text-2xl font-bold text-gray-900 group-hover:text-white transition-colors duration-300 leading-snug leading-snug line-clamp-2">
+                      <h3 className="text-xl sm:text-2xl font-bold text-gray-900 group-hover:text-white transition-colors duration-300 leading-snug line-clamp-2">
                         {getVal(featuredArticle.title, locale)}
                       </h3>
                     </div>
@@ -201,7 +208,7 @@ export default function NewsClient({ initialArticles }: { initialArticles: any[]
                     <div className="h-48 relative bg-gray-55 overflow-hidden shrink-0">
                       <img
                         src={api.getImageUrl(art.image)}
-                        alt={art.title}
+                        alt={getVal(art.title, locale)}
                         className="absolute inset-0 h-full w-full object-cover transition-transform duration-550 group-hover:scale-105"
                       />
                     </div>

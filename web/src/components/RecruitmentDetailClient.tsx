@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Calendar, MapPin, DollarSign, Briefcase, Mail } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, type RecruitmentJob, type SystemSettings } from "@/lib/api";
 import { useI18n } from "@/i18n/provider";
 import { getVal } from "@/lib/i18n-utils";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
@@ -27,33 +27,38 @@ function normalizeList(value: unknown): string[] {
   return [];
 }
 
-export default function RecruitmentDetailClient({ id }: { id: string }) {
+interface RecruitmentDetailClientProps {
+  id: string;
+  initialJob?: RecruitmentJob | null;
+  initialSettings?: SystemSettings | null;
+}
+
+export default function RecruitmentDetailClient({
+  id,
+  initialJob,
+  initialSettings,
+}: RecruitmentDetailClientProps) {
   const { locale } = useI18n();
   const t = siteDictionaries[locale];
-  const [job, setJob] = useState<ListedJobDetail | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [rawJob, setRawJob] = useState<RecruitmentJob | null>(initialJob ?? null);
+  const [isLoading, setIsLoading] = useState(initialJob === undefined);
 
   useEffect(() => {
+    if (initialJob !== undefined) {
+      setRawJob(initialJob);
+      setIsLoading(false);
+      return;
+    }
+
     let cancelled = false;
     setIsLoading(true);
 
     api.getJob(id).then((data) => {
       if (cancelled) return;
-
-      setJob({
-        title: getVal(data.title, locale),
-        department: getVal(data.department, locale),
-        location: getVal(data.location, locale),
-        salary: getVal(data.salary, locale),
-        deadline: data.deadline,
-        summary: getVal(data.summary, locale) || "",
-        responsibilities: normalizeList(getVal(data.responsibilities, locale, [])),
-        requirements: normalizeList(getVal(data.requirements, locale, [])),
-        benefits: normalizeList(getVal(data.benefits, locale, [])),
-      });
+      setRawJob(data);
     }).catch((err) => {
       console.error("Failed to load recruitment job detail dynamically:", err);
-      if (!cancelled) setJob(null);
+      if (!cancelled) setRawJob(null);
     }).finally(() => {
       if (!cancelled) setIsLoading(false);
     });
@@ -61,7 +66,24 @@ export default function RecruitmentDetailClient({ id }: { id: string }) {
     return () => {
       cancelled = true;
     };
-  }, [id, locale]);
+  }, [id, initialJob]);
+
+  const job = useMemo<ListedJobDetail | null>(() => {
+    if (!rawJob) return null;
+    return {
+      title: getVal(rawJob.title, locale),
+      department: getVal(rawJob.department, locale),
+      location: getVal(rawJob.location, locale),
+      salary: getVal(rawJob.salary, locale),
+      deadline: rawJob.deadline,
+      summary: getVal(rawJob.summary, locale) || "",
+      responsibilities: normalizeList(getVal(rawJob.responsibilities, locale, [])),
+      requirements: normalizeList(getVal(rawJob.requirements, locale, [])),
+      benefits: normalizeList(getVal(rawJob.benefits, locale, [])),
+    };
+  }, [rawJob, locale]);
+
+  const contactEmail = initialSettings?.contact_email || "info@sophchem.com";
 
   const formatDate = (dateString: string) => {
     if (!dateString) return "";
@@ -107,7 +129,7 @@ export default function RecruitmentDetailClient({ id }: { id: string }) {
 
           {job.summary && (
             <ScrollReveal direction="up" delay={100} duration={600}>
-               <div
+              <div
                 className="rich-text text-gray-655 text-sm sm:text-base leading-relaxed text-justify border-l-4 border-brand-green/30 pl-4 py-1"
                 dangerouslySetInnerHTML={{ __html: job.summary }}
               />
@@ -188,8 +210,8 @@ export default function RecruitmentDetailClient({ id }: { id: string }) {
               </p>
               <div className="flex items-center gap-2 text-brand-green font-bold text-sm sm:text-base pt-1">
                 <Mail className="h-5 w-5 shrink-0" />
-                <a href="mailto:vnsp4@sophpower.com" className="hover:underline">
-                  vnsp4@sophpower.com
+                <a href={`mailto:${contactEmail}`} className="hover:underline">
+                  {contactEmail}
                 </a>
               </div>
             </div>

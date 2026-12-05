@@ -19,49 +19,55 @@ export default function ScrollReveal({
   duration = 600,
   threshold = 0.05,
 }: ScrollRevealProps) {
-  const [isVisible, setIsVisible] = useState(false);
+  // Always start visible (Zero White-Out): SSR HTML & non-JS crawlers never see opacity-0
+  const [isOffset, setIsOffset] = useState(false);
   const elementRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const currentEl = elementRef.current;
+    if (!currentEl || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+
+    // Only apply subtle transform motion to elements that start below the current viewport
+    const rect = currentEl.getBoundingClientRect();
+    if (rect.top <= window.innerHeight) {
+      return;
+    }
+
+    setIsOffset(true);
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          setIsVisible(true);
-          // Once it reveals, we can stop observing
-          if (elementRef.current) {
-            observer.unobserve(elementRef.current);
-          }
+          setIsOffset(false);
+          observer.unobserve(currentEl);
         }
       },
       {
         threshold,
-        rootMargin: "0px 0px -5% 0px", // triggers slightly before entering viewport fully
+        rootMargin: "0px 0px -5% 0px",
       }
     );
 
-    const currentEl = elementRef.current;
-    if (currentEl) {
-      observer.observe(currentEl);
-    }
+    observer.observe(currentEl);
 
     return () => {
-      if (currentEl) {
-        observer.unobserve(currentEl);
-      }
+      observer.unobserve(currentEl);
     };
   }, [threshold]);
 
-  // Direction translations
+  // Subtle transform-only direction translations (never hides text with opacity-0)
   const getDirectionClass = () => {
     switch (direction) {
       case "up":
-        return "translate-y-8";
+        return "translate-y-4";
       case "down":
-        return "-translate-y-8";
+        return "-translate-y-4";
       case "left":
-        return "translate-x-8";
+        return "translate-x-4";
       case "right":
-        return "-translate-x-8";
+        return "-translate-x-4";
       case "fade":
       default:
         return "";
@@ -77,10 +83,8 @@ export default function ScrollReveal({
     <div
       ref={elementRef}
       style={style}
-      className={`transition-all ease-out motion-reduce:transition-none motion-reduce:transform-none motion-reduce:opacity-100 ${
-        isVisible
-          ? "opacity-100 translate-x-0 translate-y-0"
-          : `opacity-0 ${getDirectionClass()}`
+      className={`opacity-100 transition-transform ease-out motion-reduce:transition-none motion-reduce:transform-none ${
+        isOffset ? getDirectionClass() : "translate-x-0 translate-y-0"
       } ${className}`}
     >
       {children}

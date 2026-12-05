@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Briefcase, MapPin, Calendar, DollarSign, ArrowRight } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, type RecruitmentJob } from "@/lib/api";
 import { useI18n } from "@/i18n/provider";
 import { getVal } from "@/lib/i18n-utils";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
@@ -20,14 +20,27 @@ interface ListedJob {
   summary: string;
 }
 
-export default function RecruitmentClient() {
+interface RecruitmentClientProps {
+  initialJobs?: RecruitmentJob[];
+  initialBannerImage?: string | null;
+}
+
+export default function RecruitmentClient({
+  initialJobs,
+  initialBannerImage,
+}: RecruitmentClientProps) {
   const { locale } = useI18n();
   const t = siteDictionaries[locale];
-  const [jobs, setJobs] = useState<ListedJob[]>([]);
-  const [bannerImage, setBannerImage] = useState("/images/banner-contact.png");
-  const [isLoading, setIsLoading] = useState(true);
+  const [rawJobs, setRawJobs] = useState<RecruitmentJob[]>(initialJobs ?? []);
+  const [bannerImage, setBannerImage] = useState(initialBannerImage || "/images/banner-contact.png");
+  const [isLoading, setIsLoading] = useState(initialJobs === undefined);
 
   useEffect(() => {
+    if (initialBannerImage !== undefined) {
+      setBannerImage(initialBannerImage || "/images/banner-contact.png");
+      return;
+    }
+
     let cancelled = false;
 
     api.getPageBanner("recruitment").then((banner) => {
@@ -41,40 +54,24 @@ export default function RecruitmentClient() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialBannerImage]);
 
   useEffect(() => {
+    if (initialJobs !== undefined) {
+      setRawJobs(initialJobs);
+      setIsLoading(false);
+      return;
+    }
+
     let cancelled = false;
     setIsLoading(true);
 
     api.getJobs().then((data) => {
       if (cancelled) return;
-
-      const sortedData = [...data].sort((a, b) => {
-        const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
-        const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
-        if (dateB !== dateA) return dateB - dateA;
-        return b.id - a.id;
-      });
-
-      const mapped = sortedData.map((job) => {
-        const rawSummary = getVal(job.summary, locale) || "";
-        return {
-          id: String(job.id),
-          slug: job.slug,
-          title: getVal(job.title, locale),
-          department: getVal(job.department, locale),
-          location: getVal(job.location, locale),
-          salary: getVal(job.salary, locale),
-          deadline: job.deadline,
-          summary: rawSummary.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim(),
-        };
-      });
-
-      setJobs(mapped);
+      setRawJobs(data);
     }).catch((err) => {
       console.error("Failed to load recruitment jobs dynamically:", err);
-      if (!cancelled) setJobs([]);
+      if (!cancelled) setRawJobs([]);
     }).finally(() => {
       if (!cancelled) setIsLoading(false);
     });
@@ -82,7 +79,32 @@ export default function RecruitmentClient() {
     return () => {
       cancelled = true;
     };
-  }, [locale]);
+  }, [initialJobs]);
+
+  const jobs = useMemo<ListedJob[]>(() => {
+    if (!rawJobs || rawJobs.length === 0) return [];
+
+    const sortedData = [...rawJobs].sort((a, b) => {
+      const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
+      if (dateB !== dateA) return dateB - dateA;
+      return b.id - a.id;
+    });
+
+    return sortedData.map((job) => {
+      const rawSummary = getVal(job.summary, locale) || "";
+      return {
+        id: String(job.id),
+        slug: job.slug,
+        title: getVal(job.title, locale),
+        department: getVal(job.department, locale),
+        location: getVal(job.location, locale),
+        salary: getVal(job.salary, locale),
+        deadline: job.deadline,
+        summary: rawSummary.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim(),
+      };
+    });
+  }, [rawJobs, locale]);
 
   const formatDate = (dateString: string) => {
     if (!dateString) return "";

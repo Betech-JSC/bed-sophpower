@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { api, ProductCategory } from "@/lib/api";
+import { api, findCategoryBySlug, type Product, type ProductCategory } from "@/lib/api";
 import { useI18n } from "@/i18n/provider";
 import { getVal } from "@/lib/i18n-utils";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
@@ -28,28 +28,37 @@ interface ProductListingClientProps {
   type: ProductType;
   currentPage: number;
   selectedCategory?: string;
+  initialCategory?: string;
   basePath: string;
   bannerImage: string;
   rootCategorySlug?: string;
+  initialProducts?: Product[];
+  initialCategories?: ProductCategory[];
+  initialBannerImage?: string | null;
 }
 
 export default function ProductListingClient({
   type,
   currentPage,
   selectedCategory,
+  initialCategory,
   basePath,
   bannerImage,
   rootCategorySlug,
+  initialProducts,
+  initialCategories,
+  initialBannerImage,
 }: ProductListingClientProps) {
   const { locale } = useI18n();
   const t = siteDictionaries[locale];
-  const [products, setProducts] = useState<ListedProduct[]>([]);
-  const [categories, setCategories] = useState<ProductCategory[]>([]);
-  const [activeBannerImage, setActiveBannerImage] = useState(bannerImage);
-  const [isLoading, setIsLoading] = useState(true);
+  const [rawProducts, setRawProducts] = useState<Product[]>(initialProducts ?? []);
+  const [categories, setCategories] = useState<ProductCategory[]>(initialCategories ?? []);
+  const [activeBannerImage, setActiveBannerImage] = useState(initialBannerImage || bannerImage);
+  const [isLoading, setIsLoading] = useState(initialProducts === undefined);
   const itemsPerPage = 6;
   const isFood = type === "food";
   const pageKey = isFood ? "food" : "cosmetic";
+  const activeCategory = selectedCategory || initialCategory;
 
   // Derive target root slug from prop or basePath
   const targetRootSlug = useMemo(() => {
@@ -58,8 +67,11 @@ export default function ProductListingClient({
     return clean || (isFood ? "nguyen-lieu-thuc-pham" : "nguyen-lieu-my-pham");
   }, [rootCategorySlug, basePath, isFood]);
 
-  // Fetch Page Banner dynamically
+  // Fetch Page Banner dynamically only when not server-provided
   useEffect(() => {
+    setActiveBannerImage(initialBannerImage || bannerImage);
+    if (initialBannerImage !== undefined) return;
+
     let cancelled = false;
 
     api.getPageBanner(pageKey).then((banner) => {
@@ -73,10 +85,15 @@ export default function ProductListingClient({
     return () => {
       cancelled = true;
     };
-  }, [bannerImage, pageKey]);
+  }, [bannerImage, initialBannerImage, pageKey]);
 
-  // Fetch Product Categories from Backend API dynamically
+  // Fetch Product Categories from Backend API only when not server-provided
   useEffect(() => {
+    if (initialCategories !== undefined) {
+      setCategories(initialCategories);
+      return;
+    }
+
     let cancelled = false;
 
     api.getProductCategories(type).then((cats) => {
@@ -89,43 +106,75 @@ export default function ProductListingClient({
     return () => {
       cancelled = true;
     };
-  }, [type]);
+  }, [initialCategories, type]);
 
   // Identify current root category
   const currentRootCategory = useMemo(() => {
     if (!categories || categories.length === 0) return null;
-    return categories.find((c) => c.slug === targetRootSlug);
+    return categories.find((c) => c.slug === targetRootSlug) || null;
   }, [categories, targetRootSlug]);
+
+  // Identify display category (for nested child category landing pages)
+  const currentDisplayCategory = useMemo(() => {
+    if (initialCategory && !selectedCategory && categories.length > 0) {
+      const matched = findCategoryBySlug(categories, initialCategory);
+      if (matched) return matched.category;
+    }
+    return currentRootCategory;
+  }, [initialCategory, selectedCategory, categories, currentRootCategory]);
 
   // Dynamic Title
   const title = useMemo(() => {
-    if (currentRootCategory) {
-      return getVal(currentRootCategory.name, locale);
+    if (currentDisplayCategory) {
+      return getVal(currentDisplayCategory.name, locale);
     }
     return isFood ? t.products.foodTitle : t.products.cosmeticTitle;
-  }, [currentRootCategory, locale, isFood, t.products]);
+  }, [currentDisplayCategory, locale, isFood, t.products]);
 
   // Dynamic Empty Text
   const emptyText = useMemo(() => {
     return `Không tìm thấy sản phẩm nào thuộc danh mục ${title}.`;
   }, [title]);
 
-  // Fetch Products dynamically
+  // Fetch Products dynamically only when not server-provided
   useEffect(() => {
+    if (initialProducts !== undefined) {
+      setRawProducts(initialProducts);
+      setIsLoading(false);
+      return;
+    }
+
     let cancelled = false;
     setIsLoading(true);
 
-    api.getProducts().then((data) => {
+    api.getProducts(type).then((data) => {
       if (cancelled) return;
+      setRawProducts(data);
+    }).catch((err) => {
+      console.error(`Failed to load ${type} products dynamically:`, err);
+      if (!cancelled) setRawProducts([]);
+    }).finally(() => {
+      if (!cancelled) setIsLoading(false);
+    });
 
-      const sortedData = [...data].sort((a, b) => {
-        const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
-        const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
-        if (dateB !== dateA) return dateB - dateA;
-        return b.id - a.id;
-      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialProducts, type]);
 
-      const mapped = sortedData.map((p) => {
+  // Derive localized & sorted product list synchronously for SSR + reactive locale switching
+  const products = useMemo<ListedProduct[]>(() => {
+    if (!rawProducts || rawProducts.length === 0) return [];
+
+    const sortedData = [...rawProducts].sort((a, b) => {
+      const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
+      if (dateB !== dateA) return dateB - dateA;
+      return b.id - a.id;
+    });
+
+    return sortedData
+      .map((p) => {
         const rawDesc = getVal(p.desc, locale) || "";
         const cleanDesc = rawDesc.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
         const pCatSlug = p.productCategory?.slug;
@@ -144,20 +193,9 @@ export default function ProductListingClient({
           productCategoryName: pCatName,
           typeCategory: p.type === "food" ? ("food" as const) : ("cosmetic" as const),
         };
-      });
-
-      setProducts(mapped.filter((p) => p.typeCategory === type));
-    }).catch((err) => {
-      console.error(`Failed to load ${type} products dynamically:`, err);
-      if (!cancelled) setProducts([]);
-    }).finally(() => {
-      if (!cancelled) setIsLoading(false);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [locale, type]);
+      })
+      .filter((p) => p.typeCategory === type);
+  }, [rawProducts, locale, type]);
 
   // Helper map for hierarchical category matching
   const getCategoryAndDescendantSlugs = useMemo(() => {
@@ -243,7 +281,7 @@ export default function ProductListingClient({
     return false;
   };
 
-  const filteredProducts = products.filter((p) => matchCategoryKey(p, selectedCategory));
+  const filteredProducts = products.filter((p) => matchCategoryKey(p, activeCategory));
 
   const totalItems = filteredProducts.length;
   const totalPages = Math.ceil(totalItems / itemsPerPage);
@@ -255,7 +293,7 @@ export default function ProductListingClient({
   // Dynamic Category Filter Tabs for current Root Category
   const categoryFilterTabs = useMemo(() => {
     const tabs: { key: string; label: string; path: string }[] = [
-      { key: "all", label: t.header.allCategories, path: basePath }
+      { key: "all", label: t.header.allCategories, path: basePath },
     ];
 
     const sourceCategories = currentRootCategory
@@ -267,7 +305,7 @@ export default function ProductListingClient({
         const catName = getVal(cat.name, locale) || cat.slug;
         const catSlug = cat.slug || String(cat.id);
 
-        if (!tabs.some((t) => t.key === catSlug)) {
+        if (!tabs.some((tab) => tab.key === catSlug)) {
           tabs.push({
             key: catSlug,
             label: catName,
@@ -290,7 +328,7 @@ export default function ProductListingClient({
     return tabs;
   }, [currentRootCategory, categories, locale, basePath, t.header.allCategories]);
 
-  const categoryQueryStr = selectedCategory ? `&category=${selectedCategory}` : "";
+  const categoryQueryStr = activeCategory ? `&category=${activeCategory}` : "";
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -319,7 +357,7 @@ export default function ProductListingClient({
           {categoryFilterTabs.length > 1 && (
             <div className="flex flex-wrap justify-center items-center gap-2 sm:gap-3 mb-12">
               {categoryFilterTabs.map((tab) => {
-                const isActiveTab = (!selectedCategory && tab.key === "all") || selectedCategory === tab.key;
+                const isActiveTab = (!activeCategory && tab.key === "all") || activeCategory === tab.key;
 
                 return (
                   <Link

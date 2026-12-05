@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Mail, Phone, MapPin, Send, CheckCircle2, Loader2 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, type SystemSettings } from "@/lib/api";
 import { useI18n } from "@/i18n/provider";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
 import ScrollReveal from "@/components/ScrollReveal";
@@ -23,11 +23,15 @@ export default function Contact() {
   const [submitted, setSubmitted] = useState(false);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [errorMessage, setErrorMessage] = useState("");
-  const [settings, setSettings] = useState<any>(null);
+  const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [bannerImage, setBannerImage] = useState("/images/banner-contact.jpg");
 
+  const contactEmail = settings?.contact_email || "info@sophchem.com";
+  const contactPhone = settings?.contact_phone || "0969 700 520";
+  const sanitizedTel = contactPhone.replace(/[^+\d]/g, "");
+
   const addressToSearch = locale === "vi"
-    ? (settings?.contact_address_vi || "Số 37, Đường 19E, Phường An Lạc, Quận Bình Tân, Thành phố Hồ Chí Minh, Việt Nam")
+    ? (settings?.contact_address_vi || "Số 37, Đường 19E, Phường An Lạc, Quận Bình Tân, TP.HCM")
     : (settings?.contact_address_en || "No. 37, 19E Street, An Lac Ward, Binh Tan District, Ho Chi Minh City, Vietnam");
 
   const mapUrl = `https://maps.google.com/maps?q=${encodeURIComponent(addressToSearch)}&output=embed&z=16`;
@@ -124,10 +128,10 @@ export default function Contact() {
                     <div>
                       <h3 className="text-xs font-bold tracking-wider text-white/60">{t.contact.email}</h3>
                       <a
-                        href={`mailto:${settings?.contact_email || "info@sophchem.com"}`}
+                        href={`mailto:${contactEmail}`}
                         className="text-sm font-semibold hover:text-brand-green-light transition-colors"
                       >
-                        {settings?.contact_email || "info@sophchem.com"}
+                        {contactEmail}
                       </a>
                     </div>
                   </div>
@@ -139,7 +143,12 @@ export default function Contact() {
                     </div>
                     <div>
                       <h3 className="text-xs font-bold tracking-wider text-white/60">{t.contact.hotlineZalo}</h3>
-                      <span className="text-sm font-semibold">{"0969 700 520"}</span>
+                      <a
+                        href={`tel:${sanitizedTel}`}
+                        className="text-sm font-semibold hover:text-brand-green-light transition-colors"
+                      >
+                        {contactPhone}
+                      </a>
                     </div>
                   </div>
 
@@ -151,9 +160,7 @@ export default function Contact() {
                     <div>
                       <h3 className="text-xs font-bold tracking-wider text-white/60">{t.contact.officeAddress}</h3>
                       <span className="text-sm font-semibold leading-relaxed block">
-                        {locale === "vi"
-                          ? (settings?.contact_address_vi || "Số 37, Đường 19E, Phường An Lạc, Quận Bình Tân, Thành phố Hồ Chí Minh, Việt Nam")
-                          : (settings?.contact_address_en || "No. 37, 19E Street, An Lac Ward, Binh Tan District, Ho Chi Minh City, Vietnam")}
+                        {addressToSearch}
                       </span>
                     </div>
                   </div>
@@ -326,7 +333,7 @@ export default function Contact() {
         <div className="mx-auto max-w-7xl px-3 sm:px-4 lg:px-6">
           <div className="rounded-2xl overflow-hidden border border-gray-200 shadow-sm">
             <iframe
-              title="Sophpower Vietnam Office Location"
+              title="Sophchem Vietnam Office Location"
               src={mapUrl}
               width="100%"
               height="420"

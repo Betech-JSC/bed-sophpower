@@ -1,6 +1,13 @@
 // Bỏ dấu "/" cuối để tránh URL dạng "https://api.../api//products".
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api').replace(/\/+$/, '');
 
+function getServerOrPublicApiBaseUrl(): string {
+  if (typeof window === 'undefined' && process.env.INTERNAL_API_URL) {
+    return process.env.INTERNAL_API_URL.replace(/\/+$/, '');
+  }
+  return API_BASE_URL;
+}
+
 export interface LocalizedString {
   vi: string;
   en: string;
@@ -155,19 +162,41 @@ export interface SystemSettings {
   about_image_lab?: string;
 }
 
-async function fetchAPI(endpoint: string, options: RequestInit = {}) {
-  // Disable server-side fetch cache to ensure website updates immediately
-  const url = `${API_BASE_URL}${endpoint}`;
+type NextFetchOptions = RequestInit & {
+  next?: {
+    revalidate?: number | false;
+    tags?: string[];
+  };
+};
+
+async function fetchAPI(endpoint: string, options: NextFetchOptions = {}) {
+  const isServer = typeof window === 'undefined';
+  const method = (options.method || 'GET').toUpperCase();
+  const url = `${getServerOrPublicApiBaseUrl()}${endpoint}`;
+  const shouldDisableCache = method !== 'GET' || options.cache === 'no-store';
+
+  const fetchOptions: NextFetchOptions = {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      ...(options.headers || {}),
+    },
+  };
+
+  if (shouldDisableCache) {
+    fetchOptions.cache = 'no-store';
+    delete fetchOptions.next;
+  } else if (isServer) {
+    delete fetchOptions.cache;
+    fetchOptions.next = {
+      revalidate: 60,
+      ...(options.next || {}),
+    };
+  }
+
   try {
-    const res = await fetch(url, {
-      cache: 'no-store',
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        ...(options.headers || {}),
-      },
-    });
+    const res = await fetch(url, fetchOptions);
 
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
@@ -179,6 +208,45 @@ async function fetchAPI(endpoint: string, options: RequestInit = {}) {
     console.error(`Error fetching API at ${url}:`, error);
     throw error;
   }
+}
+
+export function findCategoryBySlug(
+  categories: ProductCategory[],
+  slug: string
+): { category: ProductCategory; rootCategory: ProductCategory } | null {
+  if (!slug || !Array.isArray(categories) || categories.length === 0) {
+    return null;
+  }
+
+  const targetSlug = slug.toLowerCase();
+
+  const searchNested = (
+    nodes: ProductCategory[],
+    rootCategory: ProductCategory
+  ): { category: ProductCategory; rootCategory: ProductCategory } | null => {
+    for (const node of nodes) {
+      if (node.slug && node.slug.toLowerCase() === targetSlug) {
+        return { category: node, rootCategory };
+      }
+      if (node.children && node.children.length > 0) {
+        const found = searchNested(node.children, rootCategory);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+
+  for (const root of categories) {
+    if (root.slug && root.slug.toLowerCase() === targetSlug) {
+      return { category: root, rootCategory: root };
+    }
+    if (root.children && root.children.length > 0) {
+      const found = searchNested(root.children, root);
+      if (found) return found;
+    }
+  }
+
+  return null;
 }
 
 export const api = {
@@ -224,7 +292,7 @@ export const api = {
     }
     const queryString = params.toString();
     const endpoint = queryString ? `/products/${id}?${queryString}` : `/products/${id}`;
-    const data = await fetchAPI(endpoint);
+    const data = await fetchAPI(endpoint, preview ? { cache: 'no-store' } : {});
     return data.product || data;
   },
 
@@ -249,7 +317,7 @@ export const api = {
     }
     const queryString = params.toString();
     const endpoint = queryString ? `/news/${id}?${queryString}` : `/news/${id}`;
-    const data = await fetchAPI(endpoint);
+    const data = await fetchAPI(endpoint, preview ? { cache: 'no-store' } : {});
     return data.article || data;
   },
 
