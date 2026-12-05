@@ -65,12 +65,13 @@ export default function Contact() {
       setFormData({ name: "", email: "", phone: "", company: "", message: "" });
       // Clear success notification after 7 seconds
       setTimeout(() => setSubmitted(false), 7000);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Contact submit error:", err);
-      if (err.errors) {
-        setErrors(err.errors);
+      const apiErr = err as { errors?: Record<string, string[]>; message?: string };
+      if (apiErr?.errors) {
+        setErrors(apiErr.errors);
       } else {
-        setErrorMessage(err.message || t.contact.unknownError);
+        setErrorMessage(apiErr?.message || t.contact.unknownError);
       }
     } finally {
       setLoading(false);

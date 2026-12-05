@@ -244,14 +244,10 @@ export default function HomeClient({
     }
   }, [initialBanners, initialProducts, initialArticles]);
 
-  // Reset activeTab if it goes out of bounds when foodProducts changes
-  useEffect(() => {
-    if (activeTab >= foodProducts.length && foodProducts.length > 0) {
-      setActiveTab(0);
-    }
-  }, [foodProducts, activeTab]);
+  const effectiveActiveTab =
+    activeTab < foodProducts.length ? activeTab : 0;
 
-  const currentProduct = foodProducts[activeTab] || foodProducts[0] || {
+  const currentProduct = foodProducts[effectiveActiveTab] || foodProducts[0] || {
     id: "",
     slug: "",
     name: "",
@@ -368,7 +364,7 @@ export default function HomeClient({
                     key={prod.id}
                     onClick={() => setActiveTab(index)}
                     className={`group relative flex-none w-44 sm:w-52 h-28 rounded-xl border overflow-hidden text-left cursor-pointer transition-all ${
-                      activeTab === index
+                      effectiveActiveTab === index
                         ? "border-brand-green shadow-lg outline outline-2 outline-brand-green outline-offset-[-2px]"
                         : "border-gray-200 bg-white hover:border-brand-green/50"
                     }`}
@@ -376,7 +372,7 @@ export default function HomeClient({
                     {/* Background Image */}
                     <div
                       className={`absolute inset-0 bg-cover bg-center transition-all duration-300 ${
-                        activeTab === index
+                        effectiveActiveTab === index
                           ? "opacity-100 scale-105"
                           : "opacity-80 group-hover:opacity-100 group-hover:scale-102"
                       }`}

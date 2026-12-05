@@ -51,14 +51,22 @@ export default function ProductListingClient({
 }: ProductListingClientProps) {
   const { locale } = useI18n();
   const t = siteDictionaries[locale];
-  const [rawProducts, setRawProducts] = useState<Product[]>(initialProducts ?? []);
-  const [categories, setCategories] = useState<ProductCategory[]>(initialCategories ?? []);
-  const [activeBannerImage, setActiveBannerImage] = useState(initialBannerImage || bannerImage);
-  const [isLoading, setIsLoading] = useState(initialProducts === undefined);
+  const [fetchedProducts, setFetchedProducts] = useState<Product[]>([]);
+  const [fetchedCategories, setFetchedCategories] = useState<ProductCategory[]>([]);
+  const [fetchedBannerImage, setFetchedBannerImage] = useState<string | null>(null);
+  const [loadedProductsType, setLoadedProductsType] = useState<ProductType | null>(null);
   const itemsPerPage = 6;
   const isFood = type === "food";
   const pageKey = isFood ? "food" : "cosmetic";
   const activeCategory = selectedCategory || initialCategory;
+
+  const rawProducts = initialProducts ?? fetchedProducts;
+  const categories = initialCategories ?? fetchedCategories;
+  const activeBannerImage =
+    initialBannerImage !== undefined
+      ? initialBannerImage || bannerImage
+      : fetchedBannerImage || bannerImage;
+  const isLoading = initialProducts === undefined && loadedProductsType !== type;
 
   // Derive target root slug from prop or basePath
   const targetRootSlug = useMemo(() => {
@@ -69,17 +77,16 @@ export default function ProductListingClient({
 
   // Fetch Page Banner dynamically only when not server-provided
   useEffect(() => {
-    setActiveBannerImage(initialBannerImage || bannerImage);
     if (initialBannerImage !== undefined) return;
 
     let cancelled = false;
 
     api.getPageBanner(pageKey).then((banner) => {
       if (cancelled) return;
-      setActiveBannerImage(banner?.image ? api.getImageUrl(banner.image) : bannerImage);
+      setFetchedBannerImage(banner?.image ? api.getImageUrl(banner.image) : bannerImage);
     }).catch((err) => {
       console.error(`Failed to load ${pageKey} page banner:`, err);
-      if (!cancelled) setActiveBannerImage(bannerImage);
+      if (!cancelled) setFetchedBannerImage(bannerImage);
     });
 
     return () => {
@@ -89,16 +96,13 @@ export default function ProductListingClient({
 
   // Fetch Product Categories from Backend API only when not server-provided
   useEffect(() => {
-    if (initialCategories !== undefined) {
-      setCategories(initialCategories);
-      return;
-    }
+    if (initialCategories !== undefined) return;
 
     let cancelled = false;
 
     api.getProductCategories(type).then((cats) => {
       if (cancelled) return;
-      setCategories(cats);
+      setFetchedCategories(cats);
     }).catch((err) => {
       console.error(`Failed to load categories for ${type}:`, err);
     });
@@ -138,23 +142,18 @@ export default function ProductListingClient({
 
   // Fetch Products dynamically only when not server-provided
   useEffect(() => {
-    if (initialProducts !== undefined) {
-      setRawProducts(initialProducts);
-      setIsLoading(false);
-      return;
-    }
+    if (initialProducts !== undefined) return;
 
     let cancelled = false;
-    setIsLoading(true);
 
     api.getProducts(type).then((data) => {
       if (cancelled) return;
-      setRawProducts(data);
+      setFetchedProducts(data);
     }).catch((err) => {
       console.error(`Failed to load ${type} products dynamically:`, err);
-      if (!cancelled) setRawProducts([]);
+      if (!cancelled) setFetchedProducts([]);
     }).finally(() => {
-      if (!cancelled) setIsLoading(false);
+      if (!cancelled) setLoadedProductsType(type);
     });
 
     return () => {

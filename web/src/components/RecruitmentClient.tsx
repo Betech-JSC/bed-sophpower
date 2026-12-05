@@ -31,24 +31,28 @@ export default function RecruitmentClient({
 }: RecruitmentClientProps) {
   const { locale } = useI18n();
   const t = siteDictionaries[locale];
-  const [rawJobs, setRawJobs] = useState<RecruitmentJob[]>(initialJobs ?? []);
-  const [bannerImage, setBannerImage] = useState(initialBannerImage || "/images/banner-contact.png");
-  const [isLoading, setIsLoading] = useState(initialJobs === undefined);
+  const [fetchedJobs, setFetchedJobs] = useState<RecruitmentJob[]>([]);
+  const [fetchedBannerImage, setFetchedBannerImage] = useState<string | null>(null);
+  const [hasLoadedJobs, setHasLoadedJobs] = useState(false);
+
+  const rawJobs = initialJobs ?? fetchedJobs;
+  const bannerImage =
+    initialBannerImage !== undefined
+      ? initialBannerImage || "/images/banner-contact.png"
+      : fetchedBannerImage || "/images/banner-contact.png";
+  const isLoading = initialJobs === undefined && !hasLoadedJobs;
 
   useEffect(() => {
-    if (initialBannerImage !== undefined) {
-      setBannerImage(initialBannerImage || "/images/banner-contact.png");
-      return;
-    }
+    if (initialBannerImage !== undefined) return;
 
     let cancelled = false;
 
     api.getPageBanner("recruitment").then((banner) => {
       if (cancelled) return;
-      setBannerImage(banner?.image ? api.getImageUrl(banner.image) : "/images/banner-contact.png");
+      setFetchedBannerImage(banner?.image ? api.getImageUrl(banner.image) : "/images/banner-contact.png");
     }).catch((err) => {
       console.error("Failed to load recruitment page banner:", err);
-      if (!cancelled) setBannerImage("/images/banner-contact.png");
+      if (!cancelled) setFetchedBannerImage("/images/banner-contact.png");
     });
 
     return () => {
@@ -57,23 +61,18 @@ export default function RecruitmentClient({
   }, [initialBannerImage]);
 
   useEffect(() => {
-    if (initialJobs !== undefined) {
-      setRawJobs(initialJobs);
-      setIsLoading(false);
-      return;
-    }
+    if (initialJobs !== undefined) return;
 
     let cancelled = false;
-    setIsLoading(true);
 
     api.getJobs().then((data) => {
       if (cancelled) return;
-      setRawJobs(data);
+      setFetchedJobs(data);
     }).catch((err) => {
       console.error("Failed to load recruitment jobs dynamically:", err);
-      if (!cancelled) setRawJobs([]);
+      if (!cancelled) setFetchedJobs([]);
     }).finally(() => {
-      if (!cancelled) setIsLoading(false);
+      if (!cancelled) setHasLoadedJobs(true);
     });
 
     return () => {

@@ -97,7 +97,7 @@ export default async function JobDetail({
   const canonicalUrl = `${baseUrl}/recruitment/${job.slug || id}`;
 
   // Helper to normalize array lists
-  const normalizeList = (value: any): string[] => {
+  const normalizeList = (value: unknown): string[] => {
     if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string" && item.trim() !== "");
     if (typeof value === "string" && value.trim() !== "") return [value];
     return [];

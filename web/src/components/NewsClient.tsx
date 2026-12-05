@@ -6,11 +6,15 @@ import { ArrowRight, Calendar } from "lucide-react";
 import { useI18n } from "@/i18n/provider";
 import { getVal } from "@/lib/i18n-utils";
 import { siteDictionaries } from "@/i18n/site-dictionaries";
-import { api, type ArticleCategory } from "@/lib/api";
+import { api, type Article, type ArticleCategory } from "@/lib/api";
 import ScrollReveal from "@/components/ScrollReveal";
 
+type ListedArticle = Article & {
+  article_category_id?: number | null;
+};
+
 interface NewsClientProps {
-  initialArticles: any[];
+  initialArticles: ListedArticle[];
   initialCategories?: ArticleCategory[];
   initialBannerImage?: string | null;
 }
@@ -22,9 +26,16 @@ export default function NewsClient({
 }: NewsClientProps) {
   const { locale } = useI18n();
   const t = siteDictionaries[locale];
-  const [bannerImage, setBannerImage] = useState(initialBannerImage || "/images/banner-news.png");
-  const [categories, setCategories] = useState<ArticleCategory[]>(initialCategories ?? []);
+  const [fetchedBannerImage, setFetchedBannerImage] = useState("/images/banner-news.png");
+  const [fetchedCategories, setFetchedCategories] = useState<ArticleCategory[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | "all">("all");
+
+  const bannerImage =
+    initialBannerImage !== undefined
+      ? initialBannerImage || "/images/banner-news.png"
+      : fetchedBannerImage;
+  const categories =
+    initialCategories !== undefined ? initialCategories : fetchedCategories;
 
   useEffect(() => {
     let cancelled = false;
@@ -32,24 +43,20 @@ export default function NewsClient({
     if (initialBannerImage === undefined) {
       api.getPageBanner("news").then((banner) => {
         if (cancelled) return;
-        setBannerImage(banner?.image ? api.getImageUrl(banner.image) : "/images/banner-news.png");
+        setFetchedBannerImage(banner?.image ? api.getImageUrl(banner.image) : "/images/banner-news.png");
       }).catch((err) => {
         console.error("Failed to load news page banner:", err);
-        if (!cancelled) setBannerImage("/images/banner-news.png");
+        if (!cancelled) setFetchedBannerImage("/images/banner-news.png");
       });
-    } else {
-      setBannerImage(initialBannerImage || "/images/banner-news.png");
     }
 
     if (initialCategories === undefined) {
       api.getNewsCategories().then((cats) => {
         if (cancelled) return;
-        setCategories(cats);
+        setFetchedCategories(cats);
       }).catch((err) => {
         console.error("Failed to load news categories dynamically:", err);
       });
-    } else {
-      setCategories(initialCategories);
     }
 
     return () => {

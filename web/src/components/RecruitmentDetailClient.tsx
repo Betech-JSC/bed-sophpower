@@ -40,27 +40,25 @@ export default function RecruitmentDetailClient({
 }: RecruitmentDetailClientProps) {
   const { locale } = useI18n();
   const t = siteDictionaries[locale];
-  const [rawJob, setRawJob] = useState<RecruitmentJob | null>(initialJob ?? null);
-  const [isLoading, setIsLoading] = useState(initialJob === undefined);
+  const [fetchedJob, setFetchedJob] = useState<RecruitmentJob | null>(null);
+  const [loadedJobId, setLoadedJobId] = useState<string | null>(null);
+
+  const rawJob = initialJob !== undefined ? initialJob : fetchedJob;
+  const isLoading = initialJob === undefined && loadedJobId !== id;
 
   useEffect(() => {
-    if (initialJob !== undefined) {
-      setRawJob(initialJob);
-      setIsLoading(false);
-      return;
-    }
+    if (initialJob !== undefined) return;
 
     let cancelled = false;
-    setIsLoading(true);
 
     api.getJob(id).then((data) => {
       if (cancelled) return;
-      setRawJob(data);
+      setFetchedJob(data);
     }).catch((err) => {
       console.error("Failed to load recruitment job detail dynamically:", err);
-      if (!cancelled) setRawJob(null);
+      if (!cancelled) setFetchedJob(null);
     }).finally(() => {
-      if (!cancelled) setIsLoading(false);
+      if (!cancelled) setLoadedJobId(id);
     });
 
     return () => {
